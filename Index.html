@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Browser Arcade</title>
+<style>
+body { margin:0; background:#111; color:white; font-family:monospace; overflow:hidden }
+canvas { display:block; margin:auto; background:#222 }
+#menu {
+  position:fixed; inset:0;
+  display:flex; flex-direction:column;
+  justify-content:center; align-items:center;
+  background:#111;
+}
+button { padding:15px 30px; margin:8px; font-size:18px }
+#controls {
+  position:fixed; bottom:10px; width:100%;
+  display:flex; justify-content:space-around;
+}
+#controls button { padding:20px; font-size:22px; opacity:.7 }
+</style>
+</head>
+<body>
+
+<div id="menu">
+  <h1>🎮 Browser Arcade</h1>
+  <button onclick="start('snake')">Snake</button>
+  <button onclick="start('happy')">Happy Wheels</button>
+  <button onclick="start('editor')">Level Editor</button>
+  <button onclick="start('pong')">Pong</button>
+  <button onclick="start('cookie')">Cookie Clicker</button>
+</div>
+
+<canvas id="c"></canvas>
+
+<div id="controls">
+  <button ontouchstart="touch.left=true" ontouchend="touch.left=false">◀</button>
+  <button ontouchstart="touch.up=true" ontouchend="touch.up=false">▲</button>
+  <button ontouchstart="touch.right=true" ontouchend="touch.right=false">▶</button>
+</div>
+
+<script>
+/* ---------- CORE ---------- */
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+function resize(){
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.onresize = resize; resize();
+
+const keys={}, touch={left:false,right:false,up:false};
+document.onkeydown=e=>keys[e.key]=true;
+document.onkeyup=e=>keys[e.key]=false;
+
+let current=null;
+function start(name){
+  document.getElementById("menu").style.display="none";
+  current = games[name]();
+}
+
+/* ---------- SHARED LEVEL DATA ---------- */
+let levelData = JSON.parse(localStorage.getItem("hwLevel")) || {
+  platforms:[{x:0,y:canvas.height-40,w:2000,h:40}],
+  spikes:[]
+};
+
+/* ---------- SNAKE ---------- */
+function Snake(){
+  const s=20;
+  let snake=[[200,200]], dir=[s,0];
+  let food=[300,200];
+  return{
+    update(){
+      if(keys.ArrowUp||touch.up) dir=[0,-s];
+      if(keys.ArrowLeft||touch.left) dir=[-s,0];
+      if(keys.ArrowRight||touch.right) dir=[s,0];
+      let h=[snake[0][0]+dir[0],snake[0][1]+dir[1]];
+      snake.unshift(h);
+      if(h[0]==food[0]&&h[1]==food[1])
+        food=[Math.floor(Math.random()*30)*s,Math.floor(Math.random()*20)*s];
+      else snake.pop();
+    },
+    draw(){
+      ctx.fillStyle="#000"; ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle="red"; ctx.fillRect(food[0],food[1],s,s);
+      ctx.fillStyle="lime";
+      snake.forEach(p=>ctx.fillRect(p[0],p[1],s,s));
+    }
+  };
+}
+
+/* ---------- HAPPY WHEELS ---------- */
+function Happy(){
+  const G=.5,F=.99;
+  let dead=false;
+  let parts=[], joints=[];
+  function Part(x,y,r){this.x=x;this.y=y;this.vx=0;this.vy=0;this.r=r;}
+  function Joint(a,b,l){this.a=a;this.b=b;this.l=l;}
+
+  function reset(){
+    dead=false;
+    parts=[new Part(100,300,18),new Part(100,260,14),new Part(100,230,10)];
+    joints=[new Joint(parts[0],parts[1],40),new Joint(parts[1],parts[2],30)];
+  }
+  reset();
+
+  return{
+    update(){
+      if(!dead){
+        if(keys.ArrowRight||touch.right) parts[0].vx+=.4;
+        if(keys.ArrowLeft||touch.left) parts[0].vx-=.4;
+        if(keys.ArrowUp||touch.up) parts[0].vy-=1;
+      }
+      parts.forEach(p=>{
+        p.vy+=G; p.x+=p.vx; p.y+=p.vy; p.vx*=F;
+        levelData.platforms.forEach(pl=>{
+          if(p.x>pl.x&&p.x<pl.x+pl.w&&p.y+p.r>pl.y){
+            p.y=pl.y-p.r; p.vy=0;
+          }
+        });
+        levelData.spikes.forEach(s=>{
+          if(p.x>s.x&&p.x<s.x+s.w&&p.y+p.r>s.y) dead=true;
+        });
+      });
+      joints.forEach(j=>{
+        let dx=j.b.x-j.a.x,dy=j.b.y-j.a.y,d=Math.hypot(dx,dy);
+        let diff=(d-j.l)/d;
+        j.a.x+=dx*diff*.5; j.b.x-=dx*diff*.5;
+        j.a.y+=dy*diff*.5; j.b.y-=dy*diff*.5;
+      });
+    },
+    draw(){
+      ctx.fillStyle="#222"; ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle="#555";
+      levelData.platforms.forEach(p=>ctx.fillRect(p.x,p.y,p.w,p.h));
+      ctx.fillStyle="red";
+      levelData.spikes.forEach(s=>ctx.fillRect(s.x,s.y,s.w,s.h));
+      ctx.strokeStyle="#888";
+      joints.forEach(j=>{
+        ctx.beginPath(); ctx.moveTo(j.a.x,j.a.y);
+        ctx.lineTo(j.b.x,j.b.y); ctx.stroke();
+      });
+      ctx.fillStyle=dead?"#800":"#0ff";
+      parts.forEach(p=>{
+        ctx.beginPath(); ctx.arc(p.x,p.y,p.r,0,Math.PI*2); ctx.fill();
+      });
+      if(dead) ctx.fillText("YOU DIED",20,30);
+    }
+  };
+}
+
+/* ---------- LEVEL EDITOR ---------- */
+function Editor(){
+  let mode="platform", drag=null;
+  canvas.onmousedown=canvas.ontouchstart=e=>{
+    const r=canvas.getBoundingClientRect();
+    const t=e.touches?e.touches[0]:e;
+    const x=t.clientX-r.left, y=t.clientY-r.top;
+    if(mode==="platform"){
+      drag={x,y,w:100,h:20};
+      levelData.platforms.push(drag);
+    } else levelData.spikes.push({x,y,w:40,h:10});
+  };
+  canvas.onmousemove=canvas.ontouchmove=e=>{
+    if(!drag) return;
+    const r=canvas.getBoundingClientRect();
+    const t=e.touches?e.touches[0]:e;
+    drag.w=(t.clientX-r.left)-drag.x;
+  };
+  canvas.onmouseup=canvas.ontouchend=()=>drag=null;
+
+  return{
+    update(){
+      if(keys["1"]) mode="platform";
+      if(keys["2"]) mode="spike";
+      if(keys["s"]){
+        localStorage.setItem("hwLevel",JSON.stringify(levelData));
+        keys["s"]=false;
+      }
+      if(keys["p"]) start("happy");
+    },
+    draw(){
+      ctx.fillStyle="#111"; ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle="#555";
+      levelData.platforms.forEach(p=>ctx.fillRect(p.x,p.y,p.w,p.h));
+      ctx.fillStyle="red";
+      levelData.spikes.forEach(s=>ctx.fillRect(s.x,s.y,s.w,s.h));
+      ctx.fillStyle="white";
+      ctx.fillText("EDITOR: 1=Platform 2=Spike S=Save P=Play",20,30);
+    }
+  };
+}
+
+/* ---------- PONG ---------- */
+function Pong(){
+  let y=200;
+  return{
+    update(){
+      if(keys.ArrowUp||touch.up) y-=6;
+      if(keys.ArrowDown||touch.right) y+=6;
+    },
+    draw(){
+      ctx.fillStyle="#000"; ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle="#fff"; ctx.fillRect(20,y,10,80);
+    }
+  };
+}
+
+/* ---------- COOKIE CLICKER ---------- */
+function Cookie(){
+  let c=0;
+  canvas.onclick=()=>c++;
+  return{
+    update(){},
+    draw(){
+      ctx.fillStyle="#000"; ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle="white"; ctx.font="30px monospace";
+      ctx.fillText("Cookies: "+c,40,50);
+      ctx.beginPath();
+      ctx.arc(canvas.width/2,canvas.height/2,80,0,Math.PI*2);
+      ctx.fill();
+    }
+  };
+}
+
+/* ---------- REGISTRY ---------- */
+const games={
+  snake:Snake,
+  happy:Happy,
+  editor:Editor,
+  pong:Pong,
+  cookie:Cookie
+};
+
+/* ---------- LOOP ---------- */
+(function loop(){
+  if(current){ current.update(); current.draw(); }
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
